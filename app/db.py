@@ -374,7 +374,7 @@ class DB:
         """Bir o'quvchining bir vazifadagi fayllari (tekshirilmagan yoki baholangan), eskidan yangiga."""
         cond = "score IS NOT NULL" if graded else "score IS NULL"
         sql = (
-            "SELECT id, kind, storage_msg_id, submit_date, score FROM submissions "
+            "SELECT id, kind, text, file_id, storage_msg_id, submit_date, score FROM submissions "
             f"WHERE user_id=? AND task_id=? AND returned=0 AND {cond}"
         )
         args: tuple = (user_id, task_id)

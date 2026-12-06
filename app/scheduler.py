@@ -1,33 +1,20 @@
 import asyncio
 import logging
 
-import aiohttp
 from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
-from apscheduler.triggers.interval import IntervalTrigger
 
 from .backup import scheduled_backup
 from .config import Config
 from .db import DB
-from .keyboards import A_REPORT, A_REVIEW, BTN_SUBMIT
+from .keyboards import open_app_kb
 from .roster import sync_roster
 from .texts import esc, kv, title
 from .timeutil import today, week_start
 
 log = logging.getLogger(__name__)
-
-
-async def keep_alive(url: str) -> None:
-    """Render (bepul tarif) 15 daqiqa HTTP so'rov bo'lmasa serverni uxlatadi.
-    O'z public manzilimizga so'rov yuborib, uni uyg'oq ushlab turamiz."""
-    try:
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=25)) as s:
-            async with s.get(url) as r:
-                log.info("keep-alive %s -> %s", url, r.status)
-    except Exception as e:
-        log.warning("keep-alive xatosi: %s", e)
 
 
 async def remind_students(bot: Bot, db: DB, cfg: Config) -> None:
@@ -37,6 +24,7 @@ async def remind_students(bot: Bot, db: DB, cfg: Config) -> None:
     if not tasks:
         return
     sent = 0
+    kb = open_app_kb(cfg, "📤 Vazifa topshirish")
     for s in await db.reminder_targets():
         if await db.has_submission_on(s["user_id"], day):
             continue
@@ -45,7 +33,8 @@ async def remind_students(bot: Bot, db: DB, cfg: Config) -> None:
                 s["user_id"],
                 f"{title('⏰', 'Eslatma')}\n"
                 f"<b>{esc(s['full_name'])}</b>, bugun hali vazifa topshirmadingiz!\n\n"
-                f"Menyudan <b>{esc(BTN_SUBMIT)}</b> tugmasini bosib ishingizni yuboring 👇",
+                "Pastdagi tugma orqali Mini App'ni ochib, ishingizni yuboring 👇",
+                reply_markup=kb,
             )
             sent += 1
         except TelegramAPIError as e:
@@ -57,14 +46,15 @@ async def remind_students(bot: Bot, db: DB, cfg: Config) -> None:
 async def week_end_notice(bot: Bot, db: DB, cfg: Config) -> None:
     """Hafta oxirida adminlarga ishlarni tekshirish vaqti kelganini eslatadi."""
     n = await db.pending_count()
+    kb = open_app_kb(cfg, "📝 Tekshirishni boshlash")
     for admin_id in cfg.admin_ids:
         try:
             await bot.send_message(
                 admin_id,
                 f"{title('📅', 'Hafta tugadi')}\n"
                 f"{kv('📬', 'Tekshirilmagan ishlar', n, code=True)}\n\n"
-                f"<b>{esc(A_REVIEW)}</b> — baholashni boshlash\n"
-                f"<b>{esc(A_REPORT)}</b> — statistika",
+                "Mini App'dagi <b>Tekshirish</b> va <b>Hisobot</b> bo'limlarini oching 👇",
+                reply_markup=kb,
             )
         except TelegramAPIError as e:
             log.warning("Adminga xabar yuborilmadi (%s): %s", admin_id, e)
@@ -96,15 +86,4 @@ def setup_scheduler(bot: Bot, db: DB, cfg: Config) -> AsyncIOScheduler:
         args=[bot, db, cfg],
         id="roster_sync",
     )
-    if cfg.keepalive_url:
-        sched.add_job(
-            keep_alive,
-            IntervalTrigger(minutes=cfg.keepalive_minutes),
-            args=[f"{cfg.keepalive_url}/health"],
-            id="keep_alive",
-            max_instances=1,
-            coalesce=True,
-        )
-    else:
-        log.info("KEEPALIVE_URL / RENDER_EXTERNAL_URL yo'q — o'zini uyg'otish o'chiq")
     return sched
