@@ -15,10 +15,10 @@ class Config:
     timezone: str
     reminder_hour: int
     db_path: str
-    keepalive_url: str
-    keepalive_minutes: int
     database_url: str
     backup_hour: int
+    webapp_url: str   # Mini App manzili (https://nom.onrender.com)
+    webapp_link: str  # guruhdagi e'londa ko'rsatiladigan t.me havolasi (ixtiyoriy)
 
 
 def _required(name: str) -> str:
@@ -33,7 +33,7 @@ def load_config() -> Config:
         int(x) for x in _required("ADMIN_IDS").split(",") if x.strip()
     )
     # Render o'zi RENDER_EXTERNAL_URL ni beradi (https://nom.onrender.com)
-    keepalive_url = (os.getenv("KEEPALIVE_URL") or os.getenv("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+    webapp_url = (os.getenv("WEBAPP_URL") or os.getenv("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
     return Config(
         bot_token=_required("BOT_TOKEN"),
         admin_ids=admin_ids,
@@ -42,8 +42,8 @@ def load_config() -> Config:
         timezone=os.getenv("TIMEZONE", "Asia/Tashkent"),
         reminder_hour=int(os.getenv("REMINDER_HOUR", "18")),
         db_path=os.getenv("DB_PATH", "data/bot.db"),
-        keepalive_url=keepalive_url,
-        keepalive_minutes=int(os.getenv("KEEPALIVE_MINUTES", "5")),
         database_url=os.getenv("DATABASE_URL", "").strip(),
         backup_hour=int(os.getenv("BACKUP_HOUR", "2")),
+        webapp_url=webapp_url,
+        webapp_link=os.getenv("WEBAPP_LINK", "").strip(),
     )
