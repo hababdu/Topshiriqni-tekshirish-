@@ -40,6 +40,7 @@ MAX_QUEUE = 12        # kanal navbati shundan uzun bo'lsa, yangi topshirishlar k
 
 ADMIN_PREFIXES = ("/api/admin/", "/api/file/")
 STUDENT_PATHS = {"/api/tasks", "/api/submit", "/api/stats", "/api/write-access"}
+SHARED_PATHS = {"/api/leaderboard"}  # o'quvchi (guruh a'zosi) ham, admin ham ko'radi
 PHOTO_TYPES = {"image/jpeg", "image/png", "image/webp"}
 # Faqat shu turlar brauzerda ko'rsatiladi; qolgani (HTML, SVG va h.k.) har doim yuklab olinadigan fayl.
 SAFE_INLINE = {
@@ -128,7 +129,7 @@ async def guard(request: web.Request, handler):
             raise ApiError(403, "forbidden", "Bu bo'lim faqat o'qituvchilar uchun")
         if path in STUDENT_PATHS and is_admin:
             raise ApiError(403, "forbidden", "Bu bo'lim faqat o'quvchilar uchun")
-        if not is_admin and (path in STUDENT_PATHS or path == "/api/me"):
+        if not is_admin and (path in STUDENT_PATHS or path in SHARED_PATHS or path == "/api/me"):
             request["student"] = await ctx.student_access(user, fresh=(path == "/api/me"))
         return await handler(request)
     except ApiError as e:
@@ -215,6 +216,7 @@ async def h_tasks(request: web.Request) -> web.Response:
     ws = week_start(today(ctx.cfg.timezone)).isoformat()
     tasks, ret = await _student_tasks(ctx.db, uid, ws)
     mine = (await ctx.db.week_submissions(ws)).get(uid, {})
+    comments = await ctx.db.comments_map(uid, [t["id"] for t in tasks])
     out = []
     for t in tasks:
         if t["id"] in mine:
@@ -228,6 +230,7 @@ async def h_tasks(request: web.Request) -> web.Response:
             "score": round(score, 1) if score is not None else None,
             "graded": score is not None,
             "note": ret.get(t["id"]) if status == "returned" else None,
+            "comment": comments.get(t["id"]) if status == "submitted" else None,
         })
     return ok({"tasks": out})
 
@@ -248,6 +251,36 @@ async def h_stats(request: web.Request) -> web.Response:
         "week": {"total": week_row["total"], "points": week_row["points"], "rank": rank, "of": len(rows)} if week_row else None,
         "series": [{"label": label, "value": round(v, 1)} for label, v in series],
     })
+
+
+def _board_range(period: str, d: date) -> tuple[str, str, str]:
+    if period == "m":
+        first = d.replace(day=1)
+        nxt = (first + timedelta(days=32)).replace(day=1)
+        return first.isoformat(), nxt.isoformat(), f"{first:%m.%Y}"
+    if period == "all":
+        return "0001-01-01", "9999-12-31", "Barcha vaqt"
+    start, end = week_range(d, 0)
+    return start, end, f"{date.fromisoformat(start):%d.%m} – {date.fromisoformat(end) - timedelta(days=1):%d.%m}"
+
+
+async def h_leaderboard(request: web.Request) -> web.Response:
+    ctx: Ctx = request.app["ctx"]
+    period = request.query.get("period", "w")
+    period = period if period in ("w", "m", "all") else "w"
+    start, end, label = _board_range(period, today(ctx.cfg.timezone))
+    rows = await ctx.db.leaderboard(start, end)
+    me = request["uid"]
+    top = [
+        {"rank": r["rank"], "name": r["full_name"], "points": r["points"], "tasks": r["total"],
+         "avg": round(r["avg_score"], 1) if r["avg_score"] is not None else None, "me": r["user_id"] == me}
+        for r in rows[:20]
+    ]
+    mine = next(({"rank": r["rank"], "name": r["full_name"], "points": r["points"], "tasks": r["total"],
+                  "avg": round(r["avg_score"], 1) if r["avg_score"] is not None else None, "me": True}
+                 for r in rows if r["user_id"] == me), None)
+    return ok({"period": period, "label": label, "total": len(rows), "top": top,
+               "mine": mine if mine and not any(t["me"] for t in top) else None})
 
 
 def _fid(m, kind_attr: str):
@@ -469,15 +502,17 @@ async def h_grade(request: web.Request) -> web.Response:
     score = data.get("score")
     if isinstance(score, bool) or not isinstance(score, int) or not 0 <= score <= 10:
         raise ApiError(400, "bad_score", "Baho 0 dan 10 gacha butun son bo'lishi kerak")
+    comment = str(data.get("comment") or "").strip()[:500] or None
     sub, group, graded = await _review_group(ctx, data)
-    await ctx.db.grade_many([f["id"] for f in group], score)
-    notified = await ctx.notify(
-        sub["user_id"],
+    await ctx.db.grade_many([f["id"] for f in group], score, comment)
+    text = (
         f"{title('✅', 'Baho yangilandi' if graded else 'Ishingiz baholandi')}\n"
         f"{kv('📌', 'Vazifa', sub['task_title'])}\n"
-        f"⭐️ <b>Ball:</b> {score_badge(score)}\n{bar(score)}",
-        "📊 Natijamni ko'rish",
+        f"⭐️ <b>Ball:</b> {score_badge(score)}\n{bar(score)}"
     )
+    if comment:
+        text += f"\n{kv('💬', 'Izoh', comment)}"
+    notified = await ctx.notify(sub["user_id"], text, "📊 Natijamni ko'rish")
     return ok({"after": group[-1]["id"], "notified": notified})
 
 
@@ -666,6 +701,7 @@ def create_app(bot: Bot, db: DB, cfg: Config) -> web.Application:
     r.add_post("/api/write-access", h_write_access)
     r.add_get("/api/tasks", h_tasks)
     r.add_get("/api/stats", h_stats)
+    r.add_get("/api/leaderboard", h_leaderboard)
     r.add_post("/api/submit", h_submit)
     r.add_get("/api/file/{sub_id}", h_file)
     r.add_post("/api/admin/send-file", h_send_file)
