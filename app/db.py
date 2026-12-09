@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS submissions (
     graded_at      TIMESTAMP,
     returned       INTEGER NOT NULL DEFAULT 0,
     return_note    TEXT,
+    comment        TEXT,
     FOREIGN KEY (user_id) REFERENCES students(user_id),
     FOREIGN KEY (task_id) REFERENCES tasks(id)
 );
@@ -56,7 +57,7 @@ TABLE_COLS = {
     "tasks": ["id", "title", "description", "week_start", "created_at"],
     "submissions": [
         "id", "user_id", "task_id", "kind", "text", "file_id", "storage_msg_id",
-        "submit_date", "submitted_at", "score", "graded_at", "returned", "return_note",
+        "submit_date", "submitted_at", "score", "graded_at", "returned", "return_note", "comment",
     ],
 }
 TS_COLS = {"joined_at", "created_at", "submitted_at", "graded_at"}
@@ -134,6 +135,7 @@ class DB:
                 # Eski bazalar uchun yangi ustunlar (qaytarish)
                 await c.execute("ALTER TABLE submissions ADD COLUMN IF NOT EXISTS returned INTEGER NOT NULL DEFAULT 0")
                 await c.execute("ALTER TABLE submissions ADD COLUMN IF NOT EXISTS return_note TEXT")
+                await c.execute("ALTER TABLE submissions ADD COLUMN IF NOT EXISTS comment TEXT")
             log.info("Postgres (DATABASE_URL) ga ulandi")
             return
         folder = os.path.dirname(self.path)
@@ -154,6 +156,8 @@ class DB:
                 await c.execute("ALTER TABLE submissions ADD COLUMN returned INTEGER NOT NULL DEFAULT 0")
             if "return_note" not in scols:
                 await c.execute("ALTER TABLE submissions ADD COLUMN return_note TEXT")
+            if "comment" not in scols:
+                await c.execute("ALTER TABLE submissions ADD COLUMN comment TEXT")
             await c.commit()
         log.warning("DATABASE_URL yo'q — SQLite (%s) ishlatilyapti. Render'da bu fayl qayta ishga tushganda o'chadi!", self.path)
 
@@ -396,20 +400,43 @@ class DB:
     async def pending_count(self) -> int:
         return await self.pending_groups(0)
 
-    async def grade_many(self, sub_ids: list[int], score: int) -> None:
-        """Bir o'quvchining bir vazifadagi hamma fayllariga bitta baho qo'yadi."""
+    async def grade_many(self, sub_ids: list[int], score: int, comment: str | None = None) -> None:
+        """Bir o'quvchining bir vazifadagi hamma fayllariga bitta baho (va ixtiyoriy izoh) qo'yadi."""
         if isinstance(score, bool) or not isinstance(score, int) or not 0 <= score <= 10:
             raise ValueError("Baho 0 dan 10 gacha butun son bo'lishi kerak")
         if not sub_ids:
             return
         ids = ",".join(str(int(i)) for i in sub_ids)
         await self._run(
-            f"UPDATE submissions SET score=?, graded_at=CURRENT_TIMESTAMP WHERE id IN ({ids})",
-            (score,),
+            f"UPDATE submissions SET score=?, graded_at=CURRENT_TIMESTAMP, comment=? WHERE id IN ({ids})",
+            (score, comment or None),
         )
 
     async def grade(self, sub_id: int, score: int) -> None:
         await self.grade_many([sub_id], score)
+
+    async def comments_map(self, user_id: int, task_ids: list[int]) -> dict[int, str]:
+        """{task_id: o'qituvchi izohi} — baholangan (qaytarilmagan) ishlar bo'yicha, eng oxirgisi."""
+        if not task_ids:
+            return {}
+        lst = ",".join(str(int(i)) for i in task_ids)
+        rows = await self._all(
+            f"SELECT task_id, comment FROM submissions WHERE user_id=? AND task_id IN ({lst}) "
+            "AND returned=0 AND comment IS NOT NULL ORDER BY id",
+            (user_id,),
+        )
+        return {r["task_id"]: r["comment"] for r in rows}
+
+    async def leaderboard(self, start: str, end: str) -> list[dict]:
+        """Reyting: ball bo'yicha tartiblangan o'quvchilar; teng ballda o'rin bir xil."""
+        rows = await self.week_stats(start, end)
+        rank, prev = 0, None
+        for i, r in enumerate(rows, 1):
+            key = (r["points"], round(r["avg_score"], 2) if r["avg_score"] is not None else None)
+            if key != prev:
+                rank, prev = i, key
+            r["rank"] = rank
+        return rows
 
     async def return_many(self, sub_ids: list[int], note: str | None) -> None:
         """Ishni o'quvchiga qaytaradi (qoniqarsiz): baho olib tashlanadi, o'quvchi qayta topshiradi."""

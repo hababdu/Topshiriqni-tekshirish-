@@ -37,6 +37,7 @@ h2 { font-size: 13px; margin: 20px 0 8px 14px; text-transform: uppercase; letter
 .row + .row::before { content: ""; position: absolute; top: 0; left: 14px; right: 0; border-top: .5px solid var(--sep); }
 .row.tap { cursor: pointer; }
 .row.tap:active { background: var(--bg2); }
+.row.me { background: color-mix(in srgb, var(--btn) 14%, var(--card)); }
 .ico { font-size: 22px; width: 28px; text-align: center; flex: none; }
 .main { flex: 1; min-width: 0; }
 .t { font-weight: 600; overflow-wrap: anywhere; }

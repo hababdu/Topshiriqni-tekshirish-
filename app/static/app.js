@@ -115,7 +115,7 @@ async function api(path, opts = {}) {
 }
 
 // ---------- holat va navigatsiya ----------
-const S = { me: null, tab: null, tabs: [], stack: [], tasks: [], rf: null, sb: { task: 0, status: 'a' }, ro: 0 };
+const S = { me: null, tab: null, tabs: [], stack: [], tasks: [], rf: null, sb: { task: 0, status: 'a' }, ro: 0, lb: 'w' };
 const view = $('#view');
 const tabsEl = $('#tabs');
 let current = null;
@@ -239,7 +239,7 @@ async function tasksScreen() {
       h('div', { class: 'ico' }, st.icon),
       h('div', { class: 'main' },
         h('div', { class: 't' }, t.title),
-        h('div', { class: 'd' }, t.status === 'returned' && t.note ? `💬 ${t.note}` : st.text)),
+        h('div', { class: 'd' }, t.status === 'returned' && t.note ? `💬 ${t.note}` : t.comment ? `💬 ${t.comment}` : st.text)),
       h('div', { class: 'end' },
         t.graded ? h('span', { class: 'pill ' + scoreClass(t.score) }, `${fmt(t.score)}/10`)
           : t.status === 'submitted' ? h('span', { class: 'pill' }, 'Tekshirilmoqda') : null),
@@ -314,6 +314,7 @@ async function taskScreen(id) {
     h('h1', null, task.title),
     h('p', { class: 'sub' }, `${st.icon} ${st.text}${task.graded ? ` · ${fmt(task.score)}/10` : ''}`),
     task.description ? h('div', { class: 'group' }, h('div', { class: 'row' }, h('div', { class: 'd', style: 'color:var(--text)' }, task.description))) : null,
+    task.comment ? h('div', { class: 'banner', style: 'margin-top:12px' }, h('div', { class: 't' }, "💬 O'qituvchi izohi"), h('div', { class: 'd' }, task.comment)) : null,
     task.status === 'returned' ? h('div', { class: 'banner', style: 'margin-top:12px' }, h('div', { class: 't' }, '🔁 Ish qaytarilgan'), h('div', { class: 'd' }, task.note || "Qayta bajarib topshiring.")) : null,
     h('h2', null, task.status === 'submitted' ? "Qo'shimcha topshirish" : 'Topshirish'),
     h('div', { class: 'stack' },
@@ -473,13 +474,15 @@ async function reviewWork(scope, mode, after) {
     setTimeout(() => note.focus(), 50);
   }
 
+  const comment = h('textarea', { class: 'field', rows: '2', placeholder: "💬 Izoh (ixtiyoriy) — o'quvchiga baho bilan birga boradi", maxlength: '500' });
   return h('div', null,
     h('h1', null, g.student),
     h('p', { class: 'sub' }, `📌 ${g.task_title} · 🗓 ${g.date}` + (g.left != null ? ` · yana ${g.left} ta` : '') + (g.current != null ? ` · hozirgi baho: ${fmt(g.current)}` : '')),
     h('div', { class: 'files' }, files),
     h('h2', null, g.current != null ? 'Yangi baho' : 'Baho (0–10)'),
-    h('div', { class: 'scores' }, Array.from({ length: 11 }, (_, i) =>
-      h('button', { class: 'sc' + (g.current === i ? ' cur' : ''), onclick: () => act('/api/admin/grade', { score: i }, `Baho: ${i}/10 ✅`) }, i))),
+    comment,
+    h('div', { class: 'scores', style: 'margin-top:10px' }, Array.from({ length: 11 }, (_, i) =>
+      h('button', { class: 'sc' + (g.current === i ? ' cur' : ''), onclick: () => act('/api/admin/grade', { score: i, comment: comment.value.trim() }, `Baho: ${i}/10 ✅`) }, i))),
     h('div', { class: 'btns' },
       h('button', { class: 'btn danger', onclick: askReturn }, '🔁 Qaytarish'),
       h('button', { class: 'btn sec', onclick: () => next(g.last) }, "⏭ O'tkazish")));
@@ -605,6 +608,29 @@ async function manageScreen() {
     h('p', { class: 'note' }, 'Fayllar sizning bot bilan suhbatingizga yuboriladi. Zaxira har kuni tunda ham avtomatik yuboriladi.'));
 }
 
+// ---------- reyting (o'quvchi va o'qituvchi uchun umumiy) ----------
+const BOARD = [['w', 'Hafta'], ['m', 'Oy'], ['all', 'Hammasi']];
+const MEDAL = { 1: '🥇', 2: '🥈', 3: '🥉' };
+async function leaderboardScreen() {
+  const d = await api(`/api/leaderboard?period=${S.lb}`);
+  const row = (r) => h('div', { class: 'row' + (r.me ? ' me' : '') },
+    h('div', { class: 'ico' }, MEDAL[r.rank] || String(r.rank)),
+    h('div', { class: 'main' },
+      h('div', { class: 't' }, r.name + (r.me ? ' (siz)' : '')),
+      h('div', { class: 'd' }, `${r.tasks} ta ish · o'rtacha ${fmt(r.avg)}`)),
+    h('div', { class: 'end' }, h('span', { class: 'pill ' + (r.points > 0 ? 'ok' : '') }, `${fmt(r.points)} ball`)));
+  return h('div', null,
+    h('h1', null, '🏆 Reyting'),
+    h('p', { class: 'sub' }, `${d.label} · ${d.total} ta o'quvchi`),
+    h('div', { class: 'chips' }, BOARD.map(([k, label]) =>
+      h('button', { class: 'chip' + (S.lb === k ? ' on' : ''), onclick: () => { S.lb = k; haptic('select'); render(leaderboardScreen); } }, label))),
+    d.top.length
+      ? h('div', { class: 'group' }, d.top.map(row))
+      : msgView('📭', "Hali ma'lumot yo'q", "Ishlar baholangach, reyting shu yerda ko'rinadi"),
+    d.mine ? h('div', null, h('h2', null, 'Sizning o‘rningiz'), h('div', { class: 'group' }, row(d.mine))) : null,
+    h('p', { class: 'note' }, "Ball — har vazifa uchun olingan baholar yig'indisi. Teng ballda o'rin bir xil."));
+}
+
 // ---------- ishga tushirish ----------
 async function boot() {
   if (!INIT) {
@@ -617,9 +643,11 @@ async function boot() {
   S.tabs = S.me.role === 'admin'
     ? [{ id: 'review', icon: '📝', label: 'Tekshirish', screen: reviewScreen },
        { id: 'students', icon: '👥', label: "O'quvchilar", screen: studentsScreen },
+       { id: 'board', icon: '🏆', label: 'Reyting', screen: leaderboardScreen },
        { id: 'report', icon: '📊', label: 'Hisobot', screen: reportScreen },
        { id: 'manage', icon: '⚙️', label: 'Boshqaruv', screen: manageScreen }]
     : [{ id: 'tasks', icon: '📋', label: 'Vazifalar', screen: tasksScreen },
+       { id: 'board', icon: '🏆', label: 'Reyting', screen: leaderboardScreen },
        { id: 'stats', icon: '📊', label: 'Natijam', screen: statsScreen }];
   openTab(S.tabs[0].id);
 }

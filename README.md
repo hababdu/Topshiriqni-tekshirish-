@@ -7,8 +7,8 @@ Telegram guruhda o'qiydigan o'quvchilar uchun uy vazifalarini qabul qiluvchi va 
 
 | | Mini App | Bot (chat) |
 |---|---|---|
-| O'quvchi | vazifalar ro'yxati, ish topshirish (fayl/rasm/video/matn), natijam, reyting, 8 haftalik grafik | `/start` → Mini App tugmasi; kunlik eslatma; baho va «ish qaytarildi» xabarlari |
-| Admin | tekshirish va baholash, qaytarish, o'quvchilar holati, hisobot, yangi vazifa, Excel, zaxira/tiklash | `/start` → Mini App tugmasi; yakshanba kuni tekshirish eslatmasi; Excel/zaxira fayllari shu yerga keladi |
+| O'quvchi | vazifalar ro'yxati, ish topshirish (fayl/rasm/video/matn), natijam, 🏆 reyting (hafta / oy / barcha vaqt), o'qituvchi izohi, 8 haftalik grafik | `/start` → Mini App tugmasi; kunlik eslatma; baho va «ish qaytarildi» xabarlari |
+| Admin | tekshirish va baholash (ixtiyoriy izoh bilan), qaytarish, o'quvchilar holati, hisobot, yangi vazifa, Excel, zaxira/tiklash | `/start` → Mini App tugmasi; yakshanba kuni tekshirish eslatmasi; Excel/zaxira fayllari shu yerga keladi |
 | Guruh | — | yangi vazifa e'loni («Topshirish» tugmasi bilan), haftalik hisobot (diagrammalar bilan) |
 
 Interfeys Telegram mavzusiga (och/to'q rang) avtomatik moslashadi.
